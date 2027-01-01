@@ -796,7 +796,7 @@ const Parser = struct {
                             continue :container m.state;
                         },
                         .rb => {
-                            p.node().loc.end = p.prev_loc.end;
+                            p.node().loc.end = p.tok.loc.end;
                             p.up();
                             try p.rejectDocs();
                             p.consume();
@@ -4641,4 +4641,30 @@ test "optional any" {
         }
         try std.testing.expectEqualStrings(case[1], aw.written());
     }
+}
+
+test "fmt - declarations without an empty line between them" {
+    const case =
+        \\$ = A
+        \\
+        \\struct A {
+        \\    a: int,
+        \\
+        \\    struct C {
+        \\        c: int,
+        \\    }
+        \\    struct D {}
+        \\}
+        \\struct B {
+        \\    b: int,
+        \\}
+        \\
+        \\union E {
+        \\    e,
+        \\}
+        \\
+    ;
+    const ast: Ast = try .init(std.testing.allocator, case);
+    defer ast.deinit(std.testing.allocator);
+    try std.testing.expectFmt(case, "{f}", .{ast.fmt(case)});
 }
