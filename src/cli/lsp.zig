@@ -176,6 +176,9 @@ pub fn initialize(
     };
 }
 
+/// Without this function the server doesn't stop on an 'exit' notification.
+pub fn exit(_: *Handler, _: std.mem.Allocator, _: void) void {}
+
 pub fn @"textDocument/didOpen"(
     self: *Handler,
     arena: std.mem.Allocator,
@@ -330,8 +333,19 @@ pub fn @"textDocument/completion"(
     log.debug("resolved scope {} node {t} [{s}]", .{ resolved.scope_idx, ziggy_node.tag, ziggy_node.loc.slice(doc.src) });
 
     outer: switch (ziggy_node.tag) {
-        else => unreachable,
-        .root, .null, .integer, .float, .bytes_no_escapes, .bytes_escapes_or_invalid, .bytes_multiline, .bool => return null,
+        .root,
+        .dict_h,
+        .dict_v,
+        .@"union",
+        .@"enum",
+        .bytes_no_escapes,
+        .bytes_escapes_or_invalid,
+        .bytes_multiline,
+        .integer,
+        .float,
+        .bool,
+        .null,
+        => return null,
         .array_h, .array_v, .array_element => continue :outer .missing_value,
         .struct_field, .dict_field => {
             // TODO: value-side resolution
@@ -493,7 +507,17 @@ pub fn @"textDocument/completion"(
                         },
                     }
                 },
-                else => unreachable,
+                // The document has an array, but the type is not a list: this is
+                // the token after the type.
+                .comma,
+                .eq,
+                .rb,
+                .doc_comment_line,
+                .struct_kw,
+                .union_kw,
+                .eof,
+                => return null,
+                .invalid, .root_sigil, .lb, .colon => unreachable,
             };
 
             return .{ .completion_items = completions };
@@ -645,6 +669,7 @@ pub fn @"textDocument/definition"(
     const doc = self.docs.get(request.textDocument.uri) orelse return null;
     const schema_path = doc.schema_uri orelse return null;
     const schema = self.schemas.get(schema_path).?;
+    if (schema.ast.errors.len > 0) return null;
     const offset = lsp.offsets.positionToIndex(
         doc.src,
         request.position,
@@ -681,6 +706,7 @@ pub fn @"textDocument/hover"(
     const doc = self.docs.get(request.textDocument.uri) orelse return null;
     const schema_path = doc.schema_uri orelse return null;
     const schema = self.schemas.get(schema_path).?;
+    if (schema.ast.errors.len > 0) return null;
     const offset = lsp.offsets.positionToIndex(
         doc.src,
         request.position,
