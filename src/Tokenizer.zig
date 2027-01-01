@@ -574,7 +574,7 @@ pub fn next(t: *Tokenizer, src: [:0]const u8, skip_comments: bool) Token {
             },
             '(' => {
                 t.idx += 1;
-                tok.tag = .union_case;
+                tok.tag = if (t.idx - tok.loc.start == 2) .invalid else .union_case;
                 tok.loc.end = t.idx;
                 return tok;
             },
@@ -1540,4 +1540,9 @@ test "surrogate pairs" {
         try tok.parseBytesWithEscapes(case[0], &out.writer);
         try std.testing.expectEqualStrings(case[1], out.written());
     }
+}
+
+test "union cases without a name" {
+    try testCase(".(1)", &.{ .invalid, .integer_dec, .rp }, false, .none);
+    try testCase(".a(1)", &.{ .union_case, .integer_dec, .rp }, false, .none);
 }
