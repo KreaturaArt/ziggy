@@ -1015,7 +1015,8 @@ fn renderComments(
     while (tok.tag == .comment_line) : (tok = t.next(src, false)) {
         if (first) {
             if (!at_newline.*) {
-                if (t.lines > 1) {
+                const space = src[last_end..tok.loc.start];
+                if (std.mem.findScalar(u8, space, '\n') != null) {
                     try w.writeAll("\n");
                     try w.splatByteAll(' ', indent * 4);
                 } else try w.writeAll(" ");
@@ -1315,7 +1316,7 @@ fn renderInner(
     var indent: u32 = value_indent orelse 0;
     var array_start = false;
     var at_newline = !r.is_value;
-    try renderComments(&at_newline, indent, 0, src, &r, w);
+    try renderComments(&at_newline, indent, ast.nodes[0].loc.start, src, &r, w);
     while (true) {
         const ev = it.next();
         switch (ev) {
@@ -1579,7 +1580,7 @@ fn renderInner(
                     if (at_newline) try w.splatByteAll(' ', indent * 4);
                     return;
                 }
-                try w.writeAll("\n");
+                if (!at_newline) try w.writeAll("\n");
                 if (ast.delimiter != .none) {
                     try w.writeAll(src[ast.nodes[0].loc.end..]);
                 }
@@ -1901,4 +1902,40 @@ test "invalid control bytes outside strings" {
         try std.testing.expect(ast.errors[0].main_location.slice(case[0])[0] <= 1);
         try std.testing.expectEqual(case[1], ast.has_syntax_errors);
     }
+}
+
+test "fmt - newline at the end" {
+    const cases: []const struct { [:0]const u8, []const u8 } = &.{
+        .{ "", "" },
+        .{ "\n\n", "" },
+        .{ "1", "1\n" },
+        .{ "1\n\n", "1\n" },
+        .{ "// c", "// c\n" },
+        .{ "1 // c\n", "1 // c\n" },
+        .{ ".a = 1,\n", ".a = 1,\n" },
+    };
+    for (cases) |case| {
+        const ast = try Ast.init(std.testing.allocator, case[0], .{});
+        defer ast.deinit(std.testing.allocator);
+        try std.testing.expectFmt(case[1], "{f}", .{ast.fmt(case[0], .plain)});
+    }
+}
+
+test "fmt - last comment without a newline" {
+    const cases: []const []const u8 = &.{
+        ".a = 1,\n// end\n",
+        ".a = 1, // end\n",
+        "1\n// end\n",
+        "1 // end\n",
+        ".a = .{\n    .b = 1,\n    // end\n}\n",
+        ".a = [\n    1, // one\n    // end\n]\n",
+    };
+    const gpa = std.testing.allocator;
+    for (cases) |case| for ([_]usize{ 0, 1 }) |cut| {
+        const src = try gpa.dupeSentinel(u8, case[0 .. case.len - cut], 0);
+        defer gpa.free(src);
+        const ast = try Ast.init(gpa, src, .{});
+        defer ast.deinit(gpa);
+        try std.testing.expectFmt(case, "{f}", .{ast.fmt(src, .plain)});
+    };
 }
